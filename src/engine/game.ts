@@ -283,6 +283,11 @@ export class Game {
     }
   }
 
+  /** Drops buffered key presses (used when the UI consumed the same keydown). */
+  clearInput(): void {
+    this.input.clear();
+  }
+
   private readonly frame = (now: number): void => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.frame);

@@ -102,6 +102,9 @@ function onRaceFinish(result: RaceResult): void {
 function resumeRace(): void {
   ui.hidePause();
   game?.setPaused(false);
+  // The same Escape keydown that resumed the race reaches the game input
+  // listener after this handler, so drop the buffered press once the event settles.
+  window.setTimeout(() => game?.clearInput(), 0);
 }
 
 function quitToMenu(): void {

@@ -128,6 +128,8 @@ export class Ui {
   private readonly screens: Record<string, HTMLElement> = {};
   private readonly root: HTMLElement;
   private readonly volumeInput: HTMLInputElement;
+  private readonly volumeValue: HTMLElement;
+  private readonly focusIndex: Record<string, number> = {};
   private readonly menuRecords: HTMLElement;
   private readonly menuLaps: HTMLElement;
   private readonly resultBody: HTMLElement;
@@ -165,7 +167,7 @@ export class Ui {
           <button class="btn small" data-action="controls">УПРАВЛЕНИЕ</button>
         </div>
       </div>
-      <div class="menu-footer">ENTER — СТАРТ · VITE + THREE.JS · 640×360</div>
+      <div class="menu-footer">↑↓ — ВЫБОР · ENTER — СТАРТ · VITE + THREE.JS · 640×360</div>
       `,
     );
 
@@ -175,7 +177,7 @@ export class Ui {
       <div class="dialog settings-panel">
         <h2>НАСТРОЙКИ</h2>
         <div class="sub">ПОДГОНКА ПОД СЕБЯ</div>
-        <div class="setting">
+        <div class="setting" data-setting="difficulty">
           <label>СЛОЖНОСТЬ</label>
           <div class="seg" data-group="difficulty">
             <button data-action="difficulty" data-value="easy">ЛЕГКО</button>
@@ -183,7 +185,7 @@ export class Ui {
             <button data-action="difficulty" data-value="hard">ЖЁСТКО</button>
           </div>
         </div>
-        <div class="setting">
+        <div class="setting" data-setting="laps">
           <label>КРУГИ</label>
           <div class="seg" data-group="laps">
             ${LAP_OPTIONS.map(
@@ -192,24 +194,28 @@ export class Ui {
             ).join('')}
           </div>
         </div>
-        <div class="setting">
+        <div class="setting" data-setting="camera">
           <label>КАМЕРА</label>
           <div class="seg" data-group="camera">
             <button data-action="camera" data-value="chase">ПОГОНЯ</button>
             <button data-action="camera" data-value="hood">КАПОТ</button>
           </div>
         </div>
-        <div class="setting">
+        <div class="setting" data-setting="volume">
           <label>ГРОМКОСТЬ</label>
-          <input id="volume" type="range" min="0" max="100" step="1" value="70" />
+          <div class="range-wrap">
+            <input id="volume" type="range" min="0" max="100" step="1" value="70" tabindex="-1" />
+            <span id="volume-value" class="setting-value">70%</span>
+          </div>
         </div>
-        <div class="setting">
+        <div class="setting" data-setting="muted">
           <label>ЗВУК</label>
           <div class="seg" data-group="muted">
             <button data-action="sound" data-value="on">ВКЛ</button>
             <button data-action="sound" data-value="off">ВЫКЛ</button>
           </div>
         </div>
+        <p class="hint">↑↓ — ПУНКТ · ←→ — ЗНАЧЕНИЕ · ESC — НАЗАД</p>
         <div class="dialog-actions">
           <button class="btn small" data-action="back">НАЗАД</button>
         </div>
@@ -236,6 +242,7 @@ export class Ui {
           <div><span>ГЕЙМПАД: ТОРМОЗ</span><b>LT</b></div>
         </div>
         <p class="hint">SPACE СТРЕЛЯЕТ ОРАНЖЕВЫМ ЯДРОМ БЕЗ ОГРАНИЧЕНИЯ ЗАРЯДОВ. ПОДОБРАННЫЕ РАКЕТА ИЛИ МИНА — НА F. TAB РАСХОДУЕТ НИТРО.</p>
+        <p class="hint">ENTER / ESC — НАЗАД</p>
         <div class="dialog-actions">
           <button class="btn small" data-action="back">НАЗАД</button>
         </div>
@@ -254,6 +261,7 @@ export class Ui {
           <button class="btn small" data-action="restart">ЗАНОВО</button>
           <button class="btn small danger" data-action="quit">В МЕНЮ</button>
         </div>
+        <p class="hint">↑↓ — ВЫБОР · ENTER — ОК · ESC — ПРОДОЛЖИТЬ · R — ЗАНОВО</p>
       </div>
       `,
     );
@@ -276,6 +284,7 @@ export class Ui {
           <button class="btn" data-action="restart">ЕЩЁ ЗАЕЗД</button>
           <button class="btn small" data-action="quit">В МЕНЮ</button>
         </div>
+        <p class="hint">↑↓ — ВЫБОР · ENTER — ОК · ESC — В МЕНЮ</p>
       </div>
       `,
     );
@@ -287,14 +296,10 @@ export class Ui {
     this.resultTrack = this.screens.results.querySelector('#result-track') as HTMLElement;
     this.recordNote = this.screens.results.querySelector('#record-note') as HTMLElement;
     this.volumeInput = this.screens.settings.querySelector('#volume') as HTMLInputElement;
+    this.volumeValue = this.screens.settings.querySelector('#volume-value') as HTMLElement;
 
     this.volumeInput.value = String(Math.round(this.settings.volume * 100));
-    this.volumeInput.addEventListener('input', () => {
-      this.settings.volume = Number(this.volumeInput.value) / 100;
-      this.applySettings();
-    });
 
-    root.addEventListener('click', (event) => this.handleClick(event));
     document.addEventListener('keydown', (event) => this.handleKey(event));
 
     this.updateRecords(this.records);
@@ -311,12 +316,58 @@ export class Ui {
     return element;
   }
 
-  private handleClick(event: MouseEvent): void {
-    const target = (event.target as HTMLElement).closest<HTMLElement>('[data-action]');
-    if (!target) return;
-    const action = target.dataset.action;
-    const value = target.dataset.value;
+  private currentScreen(): string | null {
+    for (const [name, element] of Object.entries(this.screens)) {
+      if (!element.hidden) return name;
+    }
+    return null;
+  }
 
+  private focusables(screen: string): HTMLElement[] {
+    const root = this.screens[screen];
+    if (!root) return [];
+    if (screen === 'settings') {
+      return [
+        ...Array.from(root.querySelectorAll<HTMLElement>('.setting')),
+        ...Array.from(root.querySelectorAll<HTMLElement>('.dialog-actions .btn')),
+      ];
+    }
+    return Array.from(root.querySelectorAll<HTMLElement>('.btn'));
+  }
+
+  private refreshFocus(): void {
+    const screen = this.currentScreen();
+    for (const [name, element] of Object.entries(this.screens)) {
+      if (name !== screen) {
+        element.querySelectorAll('.kfocus').forEach((el) => el.classList.remove('kfocus'));
+      }
+    }
+    if (!screen) return;
+    const items = this.focusables(screen);
+    if (!items.length) return;
+    const index = Math.min(Math.max(0, this.focusIndex[screen] ?? 0), items.length - 1);
+    this.focusIndex[screen] = index;
+    items.forEach((item, i) => item.classList.toggle('kfocus', i === index));
+  }
+
+  private moveFocus(screen: string, delta: number): void {
+    const items = this.focusables(screen);
+    if (!items.length) return;
+    const index = this.focusIndex[screen] ?? 0;
+    this.focusIndex[screen] = (index + delta + items.length) % items.length;
+    this.refreshFocus();
+  }
+
+  private activateFocused(screen: string): void {
+    const items = this.focusables(screen);
+    const element = items[this.focusIndex[screen] ?? 0];
+    if (!element) return;
+    const action = element.dataset.action;
+    if (!action) return;
+    this.runAction(action, element.dataset.value);
+  }
+
+  private runAction(action: string, value?: string): void {
     switch (action) {
       case 'start':
         this.callbacks.onStart();
@@ -366,22 +417,148 @@ export class Ui {
       default:
         break;
     }
+    this.refreshFocus();
+  }
+
+  private adjustSetting(rowIndex: number, delta: number): void {
+    const row = Array.from(this.screens.settings.querySelectorAll<HTMLElement>('.setting'))[rowIndex];
+    if (!row || !row.dataset.setting) return;
+
+    switch (row.dataset.setting) {
+      case 'difficulty': {
+        const options: Difficulty[] = ['easy', 'normal', 'hard'];
+        const index = Math.max(0, options.indexOf(this.settings.difficulty));
+        this.settings.difficulty = options[(index + delta + options.length) % options.length];
+        break;
+      }
+      case 'laps': {
+        const index = Math.max(0, LAP_OPTIONS.indexOf(this.settings.laps));
+        this.settings.laps =
+          LAP_OPTIONS[(index + delta + LAP_OPTIONS.length) % LAP_OPTIONS.length];
+        break;
+      }
+      case 'camera': {
+        const options: CameraMode[] = ['chase', 'hood'];
+        const index = Math.max(0, options.indexOf(this.settings.camera));
+        this.settings.camera = options[(index + delta + options.length) % options.length];
+        break;
+      }
+      case 'volume': {
+        const next = Math.round((this.settings.volume + delta * 0.1) * 10) / 10;
+        this.settings.volume = Math.max(0, Math.min(1, next));
+        break;
+      }
+      case 'muted':
+        this.settings.muted = !this.settings.muted;
+        break;
+      default:
+        return;
+    }
+
+    this.applySettings();
+    this.refreshFocus();
   }
 
   private handleKey(event: KeyboardEvent): void {
-    if (event.code === 'Enter') {
-      if (!this.screens.menu.hidden) {
-        event.preventDefault();
-        this.callbacks.onStart();
-      } else if (!this.screens.pause.hidden) {
-        event.preventDefault();
-        this.callbacks.onResume();
+    const screen = this.currentScreen();
+    if (!screen) return;
+
+    // The UI owns the keyboard while a screen is open: do not let the same
+    // keydown reach the game input listener on window (e.g. Esc resuming
+    // would otherwise be buffered as a fresh pause request).
+    event.stopPropagation();
+
+    const code = event.code;
+    const up = code === 'ArrowUp';
+    const down = code === 'ArrowDown';
+    const left = code === 'ArrowLeft';
+    const right = code === 'ArrowRight';
+
+    switch (screen) {
+      case 'menu': {
+        if (up) {
+          event.preventDefault();
+          this.moveFocus('menu', -1);
+        } else if (down) {
+          event.preventDefault();
+          this.moveFocus('menu', 1);
+        } else if (code === 'Enter' && !event.repeat) {
+          event.preventDefault();
+          this.activateFocused('menu');
+        }
+        break;
       }
-      return;
-    }
-    if (event.code === 'Escape' && !this.screens.pause.hidden) {
-      event.preventDefault();
-      this.callbacks.onResume();
+      case 'settings': {
+        if (code === 'Escape' || code === 'Backspace') {
+          event.preventDefault();
+          this.showScreen('menu');
+        } else if (up) {
+          event.preventDefault();
+          this.moveFocus('settings', -1);
+        } else if (down) {
+          event.preventDefault();
+          this.moveFocus('settings', 1);
+        } else if (left) {
+          event.preventDefault();
+          this.adjustSetting(this.focusIndex.settings ?? 0, -1);
+        } else if (right) {
+          event.preventDefault();
+          this.adjustSetting(this.focusIndex.settings ?? 0, 1);
+        } else if (code === 'Enter' && !event.repeat) {
+          event.preventDefault();
+          const item = this.focusables('settings')[this.focusIndex.settings ?? 0];
+          if (item?.dataset.action === 'back') {
+            this.showScreen('menu');
+          } else {
+            this.adjustSetting(this.focusIndex.settings ?? 0, 1);
+          }
+        }
+        break;
+      }
+      case 'controls': {
+        if (code === 'Escape' || code === 'Enter' || code === 'Backspace') {
+          event.preventDefault();
+          this.showScreen('menu');
+        }
+        break;
+      }
+      case 'pause': {
+        if (code === 'Escape') {
+          event.preventDefault();
+          this.callbacks.onResume();
+        } else if (code === 'KeyR' && !event.repeat) {
+          event.preventDefault();
+          this.callbacks.onRestart();
+        } else if (up) {
+          event.preventDefault();
+          this.moveFocus('pause', -1);
+        } else if (down) {
+          event.preventDefault();
+          this.moveFocus('pause', 1);
+        } else if (code === 'Enter' && !event.repeat) {
+          event.preventDefault();
+          this.activateFocused('pause');
+        }
+        break;
+      }
+      case 'results': {
+        if (code === 'Escape') {
+          event.preventDefault();
+          this.callbacks.onQuit();
+        } else if (up || left) {
+          event.preventDefault();
+          this.moveFocus('results', -1);
+        } else if (down || right) {
+          event.preventDefault();
+          this.moveFocus('results', 1);
+        } else if (code === 'Enter' && !event.repeat) {
+          event.preventDefault();
+          this.activateFocused('results');
+        }
+        break;
+      }
+      default:
+        break;
     }
   }
 
@@ -403,6 +580,7 @@ export class Ui {
     mark('camera', this.settings.camera);
     mark('muted', this.settings.muted ? 'off' : 'on');
     this.volumeInput.value = String(Math.round(this.settings.volume * 100));
+    this.volumeValue.textContent = `${Math.round(this.settings.volume * 100)}%`;
     this.renderRecords();
   }
 
@@ -410,10 +588,13 @@ export class Ui {
     for (const [key, element] of Object.entries(this.screens)) {
       element.hidden = key !== name;
     }
+    this.focusIndex[name] = 0;
+    this.refreshFocus();
   }
 
   hideAll(): void {
     for (const element of Object.values(this.screens)) element.hidden = true;
+    this.root.querySelectorAll('.kfocus').forEach((element) => element.classList.remove('kfocus'));
   }
 
   showMenu(): void {
