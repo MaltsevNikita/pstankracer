@@ -295,6 +295,11 @@ export class Game {
     const dt = clamp((now - this.lastTime) / 1000, 0, 0.08);
     this.lastTime = now;
 
+    // Ограничение FPS для слабых устройств
+    if (dt < 1/30) {
+      return;
+    }
+
     if (this.paused) {
       this.renderer.render();
       return;
