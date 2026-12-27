@@ -296,7 +296,8 @@ export class Game {
     this.lastTime = now;
 
     // Ограничение FPS для слабых устройств
-    if (dt < 1/30) {
+    if (dt < 1/60) {
+      this.renderer.render();
       return;
     }
 
@@ -348,6 +349,11 @@ export class Game {
   };
 
   private step(dt: number, controls: Controls): void {
+    // Защита от некорректных значений времени
+    if (!Number.isFinite(dt) || dt <= 0 || dt > 1) {
+      dt = 1 / 60; // Используем стандартное значение
+    }
+    
     if (this.messageTimer > 0) {
       this.messageTimer -= dt;
       if (this.messageTimer <= 0 && this.state !== 'countdown') this.message = '';
@@ -355,12 +361,20 @@ export class Game {
 
     if (this.state === 'countdown') {
       this.audio.updateEngine(0.05, 0.3);
-      const count = Math.max(1, Math.ceil(this.countdown));
-      if (count !== this.lastCount) {
-        this.lastCount = count;
-        this.audio.beep(count === 1);
+      
+      // Обновляем обратный отсчёт с защитой от отрицательных значений
+      this.countdown = Math.max(0, this.countdown - dt);
+      
+      // Определяем текущее целое значение для отображения
+      const currentCount = Math.max(1, Math.ceil(this.countdown));
+      
+      // Если значение изменилось - воспроизводим звук
+      if (currentCount !== this.lastCount) {
+        this.lastCount = currentCount;
+        this.audio.beep(currentCount === 1);
       }
-      this.countdown -= dt;
+      
+      // Завершаем отсчёт при достижении нуля
       if (this.countdown <= 0) {
         this.state = 'racing';
         this.raceTime = 0;
@@ -368,6 +382,7 @@ export class Game {
         this.setMessage('СТАРТ', 'big', 1.1);
         this.audio.beep(true);
       }
+      
       return;
     }
 

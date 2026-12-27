@@ -10,5 +10,11 @@ export default defineConfig({
   build: {
     target: 'es2020',
     assetsInlineLimit: 0,
+    minify: false,
+    sourcemap: true,
+  },
+  esbuild: {
+    minify: false,
+    keepNames: true,
   },
 });
