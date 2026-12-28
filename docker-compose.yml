@@ -1,0 +1,7 @@
+services:
+  iron-lap:
+    build: .
+    container_name: iron-lap
+    restart: unless-stopped
+    ports:
+      - "3004:3004"
